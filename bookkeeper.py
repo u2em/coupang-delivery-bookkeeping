@@ -391,6 +391,17 @@ def cmd_add_deduction(args):
     print(json.dumps(result, ensure_ascii=False))
 
 
+# delta_km의 단일 정의: (date, id) 순서에서 바로 앞 기록과의 reading 차이.
+# add-odometer와 list-odometer가 같은 쿼리를 써서 계산이 갈라지지 않게 한다.
+# 감소는 음수 그대로 둔다. 창 함수(LAG)는 SQLite 3.25+ 필요.
+ODOMETER_WITH_PREV_SQL = """
+    SELECT id, date, reading, note, created_at,
+           LAG(reading) OVER (ORDER BY date, id) AS prev_reading,
+           LAG(date)    OVER (ORDER BY date, id) AS prev_date
+    FROM odometer
+"""
+
+
 def cmd_add_odometer(args):
     d = args.date or today_str()
     reading = args.reading
@@ -400,16 +411,15 @@ def cmd_add_odometer(args):
         sys.exit(1)
 
     conn = get_db()
-    # Get previous reading for delta calculation
-    prev = conn.execute(
-        "SELECT reading, date FROM odometer WHERE date < ? OR (date = ? AND id < (SELECT MAX(id) FROM odometer WHERE date = ?)) ORDER BY date DESC, id DESC LIMIT 1",
-        (d, d, d)
-    ).fetchone()
-
-    conn.execute(
+    # INSERT 후 같은 트랜잭션 안에서 새 row의 직전 기록을 조회한다.
+    cur = conn.execute(
         "INSERT INTO odometer (date, reading, note) VALUES (?, ?, ?)",
         (d, reading, args.note)
     )
+    prev = conn.execute(
+        f"SELECT prev_reading AS reading, prev_date AS date FROM ({ODOMETER_WITH_PREV_SQL}) WHERE id = ?",
+        (cur.lastrowid,)
+    ).fetchone()
     conn.commit()
     conn.close()
 
@@ -419,7 +429,7 @@ def cmd_add_odometer(args):
         "reading": reading,
         "note": args.note,
     }
-    if prev:
+    if prev["reading"] is not None:  # 최초 기록이면 LAG가 NULL
         result["prev_reading"] = prev["reading"]
         result["prev_date"] = prev["date"]
         result["delta_km"] = reading - prev["reading"]
@@ -430,18 +440,18 @@ def cmd_add_odometer(args):
 def cmd_list_odometer(args):
     conn = get_db()
     limit = args.limit or 20
+    # LAG는 LIMIT 전에 전체 이력에서 계산되므로 마지막 출력 row도 delta를 가진다.
     rows = conn.execute(
-        "SELECT id, date, reading, note, created_at FROM odometer ORDER BY date DESC, id DESC LIMIT ?",
+        f"SELECT * FROM ({ODOMETER_WITH_PREV_SQL}) ORDER BY date DESC, id DESC LIMIT ?",
         (limit,)
     ).fetchall()
     conn.close()
 
     records = []
-    for i, r in enumerate(rows):
-        entry = dict(r)
-        # Next row (chronologically previous) for delta
-        if i + 1 < len(rows):
-            entry["delta_km"] = r["reading"] - rows[i + 1]["reading"]
+    for r in rows:
+        entry = {k: r[k] for k in ("id", "date", "reading", "note", "created_at")}
+        if r["prev_reading"] is not None:
+            entry["delta_km"] = r["reading"] - r["prev_reading"]
         records.append(entry)
 
     print(json.dumps({"records": records, "count": len(records)}, ensure_ascii=False))
