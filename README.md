@@ -29,7 +29,7 @@ git clone https://github.com/u2em/coupang-delivery-bookkeeping.git
 cd coupang-delivery-bookkeeping
 ```
 
-Python 3.8+ 필요. 외부 의존성 없음 (sqlite3, csv, json 모두 표준 라이브러리).
+Python 3.8+ 필요. 외부 의존성 없음 (sqlite3, csv, json 모두 표준 라이브러리). 주행거리 계산에 SQLite 창 함수(`LAG`)를 쓰므로 Python에 연결된 SQLite가 3.25 이상이어야 한다.
 
 ## 사용법
 

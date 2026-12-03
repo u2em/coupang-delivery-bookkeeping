@@ -59,7 +59,7 @@ git clone https://github.com/u2em/coupang-delivery-bookkeeping.git
 cd coupang-delivery-bookkeeping
 ```
 
-Requires Python 3.8+. Zero external dependencies — sqlite3, csv, json are all Python standard library.
+Requires Python 3.8+. Zero external dependencies — sqlite3, csv, json are all Python standard library. Odometer deltas use the SQLite window function `LAG`, so Python's linked SQLite must be 3.25 or newer.
 
 ## Usage
 
